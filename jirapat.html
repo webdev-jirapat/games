@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Galactic Neon Shooter</title>
+    <style>
+        /* ================= CSS RESET & UI ================= */
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body { 
+            background-color: #050505; 
+            color: #fff; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden; /* ป้องกันการเลื่อนหน้าจอ */
+        }
+        
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* ================= HUD (Head-Up Display) ================= */
+        .hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .score-text {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 10px #00f3ff, 0 0 20px #00f3ff;
+            letter-spacing: 2px;
+        }
+
+        /* ================= GAME OVER MODAL ================= */
+        .modal {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+        .modal.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+        .game-over-title {
+            font-size: 4rem;
+            color: #ff0055;
+            text-shadow: 0 0 20px #ff0055, 0 0 40px #ff0055;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        .final-score {
+            font-size: 2rem;
+            color: #fff;
+            margin-bottom: 40px;
+        }
+        .btn-restart {
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #00f3ff;
+            background: transparent;
+            border: 2px solid #00f3ff;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.4) inset, 0 0 15px rgba(0, 243, 255, 0.4);
+            transition: all 0.3s;
+        }
+        .btn-restart:hover {
+            background: #00f3ff;
+            color: #000;
+            box-shadow: 0 0 30px #00f3ff;
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- UI แสดงคะแนน -->
+    <div class="hud">
+        <div class="score-text">SCORE: <span id="scoreEl">0</span></div>
+    </div>
+
+    <!-- หน้าจอจบเกม -->
+    <div class="modal" id="gameOverModal">
+        <h1 class="game-over-title">GAME OVER</h1>
+        <div class="final-score">คะแนนของคุณ: <span id="finalScoreEl">0</span></div>
+        <button class="btn-restart" id="restartBtn">เริ่มภารกิจใหม่ 🚀</button>
+    </div>
+
+    <!-- พื้นที่แสดงผลเกม -->
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreEl');
+        const finalScoreEl = document.getElementById('finalScoreEl');
+        const gameOverModal = document.getElementById('gameOverModal');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // ปรับขนาด Canvas ให้เต็มหน้าจอ
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        /* ================= GAME CLASSES ================= */
+
+        class Player {
+            constructor(x, y, radius, color) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+            }
+            draw() {
+                ctx.beginPath();
+                // วาดตัวยานเป็นรูปสามเหลี่ยม
+                ctx.moveTo(this.x, this.y - this.radius);
+                ctx.lineTo(this.x - this.radius, this.y + this.radius);
+                ctx.lineTo(this.x + this.radius, this.y + this.radius);
+                ctx.closePath();
+                
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = this.color;
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 0; // รีเซ็ตเงา
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocity = velocity;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.color;
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            update() {
+                this.draw();
+                this.y += this.velocity.y;
+            }
+        }
+
+        class Enemy {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocity = velocity;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = this.color;
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            update() {
+                this.draw();
+                this.y += this.velocity.y;
+                this.x += this.velocity.x;
+            }
+        }
+
+        class Particle {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocity = velocity;
+                this.alpha = 1; // ความโปร่งใสเพื่อทำให้ค่อยๆ จางหาย
+                this.friction = 0.98; // ความหนืดให้ช้าลง
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                this.velocity.x *= this.friction;
+                this.velocity.y *= this.friction;
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.alpha -= 0.02;
+            }
+        }
+
+        /* ================= GAME STATE & VARIABLES ================= */
+        let player;
+        let projectiles = [];
+        let enemies = [];
+        let particles = [];
+        let score = 0;
+        let animationId;
+        let spawnIntervalId;
+        let shootIntervalId;
+        
+        // ตำแหน่งเมาส์/นิ้ว
+        let mouse = {
+            x: canvas.width / 2,
+            y: canvas.height - 100
+        };
+
+        /* ================= INITIALIZATION ================= */
+        function init() {
+            player = new Player(mouse.x, mouse.y, 15, '#00f3ff');
+            projectiles = [];
+            enemies = [];
+            particles = [];
+            score = 0;
+            scoreEl.innerHTML = score;
+            gameOverModal.classList.remove('active');
+        }
+
+        /* ================= SPAWNERS ================= */
+        function spawnEnemies() {
+            spawnIntervalId = setInterval(() => {
+                const radius = Math.random() * (30 - 10) + 10;
+                const x = Math.random() * (canvas.width - radius * 2) + radius;
+                const y = -radius;
+                
+                // สุ่มสีนีออน (แดง, ชมพู, ม่วง, เหลือง)
+                const colors = ['#ff0055', '#ff00ff', '#b026ff', '#ffeb3b'];
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                
+                // ความเร็วศัตรู (เพิ่มความเร็วตามคะแนน)
+                const speedMultiplier = 1 + (score * 0.005);
+                const velocity = {
+                    x: (Math.random() - 0.5) * 2,
+                    y: (Math.random() * 2 + 1) * speedMultiplier
+                };
+
+                enemies.push(new Enemy(x, y, radius, color, velocity));
+            }, 1000); // เกิดใหม่ทุก 1 วินาที
+        }
+
+        function autoShoot() {
+            shootIntervalId = setInterval(() => {
+                // ยิงกระสุน 2 นัดคู่
+                const projectileSpeed = -10;
+                projectiles.push(new Projectile(player.x - 10, player.y, 4, '#00f3ff', { x: 0, y: projectileSpeed }));
+                projectiles.push(new Projectile(player.x + 10, player.y, 4, '#00f3ff', { x: 0, y: projectileSpeed }));
+            }, 250); // ยิงทุก 0.25 วินาที
+        }
+
+        /* ================= MAIN GAME LOOP ================= */
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+            
+            // ล้างหน้าจอแบบทิ้งคราบเงาไว้เล็กน้อยให้ดูมีความเคลื่อนไหว (Motion Blur)
+            ctx.fillStyle = 'rgba(5, 5, 5, 0.3)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // อัปเดตตำแหน่งผู้เล่นตามเมาส์
+            player.x = mouse.x;
+            player.y = mouse.y;
+            player.draw();
+
+            // อัปเดต Particle (สะเก็ดระเบิด)
+            particles.forEach((particle, index) => {
+                if (particle.alpha <= 0) {
+                    particles.splice(index, 1);
+                } else {
+                    particle.update();
+                }
+            });
+
+            // อัปเดตกระสุน
+            projectiles.forEach((projectile, pIndex) => {
+                projectile.update();
+                // ลบกระสุนเมื่อออกนอกหน้าจอ
+                if (projectile.y + projectile.radius < 0) {
+                    setTimeout(() => { projectiles.splice(pIndex, 1); }, 0);
+                }
+            });
+
+            // อัปเดตศัตรู
+            enemies.forEach((enemy, eIndex) => {
+                enemy.update();
+
+                // ตรวจสอบการชน: ศัตรู ชน ผู้เล่น (Game Over)
+                const distPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (distPlayer - enemy.radius - player.radius < 1) {
+                    cancelAnimationFrame(animationId);
+                    clearInterval(spawnIntervalId);
+                    clearInterval(shootIntervalId);
+                    finalScoreEl.innerHTML = score;
+                    gameOverModal.classList.add('active');
+                }
+
+                // ลบศัตรูเมื่อตกขอบล่าง
+                if (enemy.y - enemy.radius > canvas.height) {
+                    setTimeout(() => { enemies.splice(eIndex, 1); }, 0);
+                }
+
+                // ตรวจสอบการชน: กระสุน ชน ศัตรู
+                projectiles.forEach((projectile, pIndex) => {
+                    const distProjectile = Math.hypot(projectile.x - enemy.x, projectile.y - enemy.y);
+                    
+                    if (distProjectile - enemy.radius - projectile.radius < 1) {
+                        
+                        // สร้างเอฟเฟกต์ระเบิด (Particles)
+                        for (let i = 0; i < enemy.radius * 2; i++) {
+                            particles.push(new Particle(
+                                projectile.x, projectile.y, 
+                                Math.random() * 3, 
+                                enemy.color, 
+                                { 
+                                    x: (Math.random() - 0.5) * (Math.random() * 8), 
+                                    y: (Math.random() - 0.5) * (Math.random() * 8) 
+                                }
+                            ));
+                        }
+
+                        // ลดขนาดศัตรู หรือทำลายทิ้ง
+                        if (enemy.radius - 10 > 10) {
+                            // ลดคะแนนเล็กน้อยถ้าก้อนใหญ่
+                            score += 10;
+                            scoreEl.innerHTML = score;
+                            // ใช้ gsap (ถ้ามี) จะสมูทกว่า แต่นี่ใช้ท่าพื้นฐานลดรัศมี
+                            enemy.radius -= 10;
+                            setTimeout(() => { projectiles.splice(pIndex, 1); }, 0);
+                        } else {
+                            // ทำลายศัตรูได้คะแนนเต็ม
+                            score += 50;
+                            scoreEl.innerHTML = score;
+                            setTimeout(() => {
+                                enemies.splice(eIndex, 1);
+                                projectiles.splice(pIndex, 1);
+                            }, 0);
+                        }
+                    }
+                });
+            });
+        }
+
+        /* ================= EVENT LISTENERS ================= */
+        
+        // ตรวจจับเมาส์
+        window.addEventListener('mousemove', (event) => {
+            mouse.x = event.clientX;
+            mouse.y = event.clientY;
+        });
+
+        // ตรวจจับนิ้วมือ (บนมือถือ)
+        window.addEventListener('touchmove', (event) => {
+            mouse.x = event.touches[0].clientX;
+            mouse.y = event.touches[0].clientY;
+        });
+        window.addEventListener('touchstart', (event) => {
+            mouse.x = event.touches[0].clientX;
+            mouse.y = event.touches[0].clientY;
+        });
+
+        // ปุ่มเริ่มเกมใหม่
+        restartBtn.addEventListener('click', () => {
+            init();
+            animate();
+            spawnEnemies();
+            autoShoot();
+        });
+
+        /* ================= START GAME ================= */
+        init();
+        animate();
+        spawnEnemies();
+        autoShoot();
+
+    </script>
+</body>
+</html>
